@@ -9,7 +9,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=
   '.js': 'application/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' }
 const pages = new Map([
   ['/', 'index'], ['/times', 'times'], ['/comunidades', 'comunidades'], ['/ranking', 'ranking'],
-  ['/campeonatos', 'campeonatos'], ['/sobre', 'sobre'], ['/termos', 'termos'], ['/seguranca', 'seguranca'],
+  ['/campeonatos', 'campeonatos'], ['/campeonatos/demo', 'campeonato'], ['/sobre', 'sobre'], ['/termos', 'termos'], ['/seguranca', 'seguranca'],
   ['/perguntas-frequentes', 'perguntas-frequentes'], ['/conta', 'conta'], ['/login', 'login'],
   ['/cadastro', 'cadastro'], ['/alterar-senha', 'esqueci-a-senha'], ['/esqueci-a-senha', 'esqueci-a-senha']
 ])

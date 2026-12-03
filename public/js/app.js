@@ -351,7 +351,8 @@ async function championshipsPage() {
   const create = user ? form(input('nome', 'Nome do campeonato', 'maxlength="100"') +
     limits('min_times', 'max_times', 'times', 8, 14, 16) +
     input('data_inicio', 'Data e horário', 'type="datetime-local"'), 'Criar campeonato', 'create-cup') : backToLogin('Entre para organizar um campeonato')
-  show('Campeonatos', heading('A próxima disputa começa aqui.', 'Explore torneios, inscreva seu time ou organize sua competição.') + filter('Buscar campeonato', statuses) +
+  show('Campeonatos', heading('A próxima disputa começa aqui.', 'Explore torneios, inscreva seu time ou organize sua competição.') +
+    button('Testar o chaveamento', '/campeonatos/demo', 'outline') + filter('Buscar campeonato', statuses) +
     '<h2 class="section-title">Explore os campeonatos</h2>' + grid(items.map(tournamentCard), 'Ainda não há campeonatos.') +
     noResults + panel('Organize seu campeonato', create, 'section compact-panel'))
   wireFilter()
@@ -362,7 +363,7 @@ async function championshipsPage() {
     location.href = '/campeonatos/' + c.id_campeonato
   })
 }
-function bracket(cup, organizer) {
+function bracket(cup, organizer, { demo = false } = {}) {
   const games = cup.partidas
   if (!games.length) return empty('O chaveamento será exibido quando o organizador iniciar o campeonato.')
   const roundNumbers = [...new Set(games.map(m => m.rodada))]
@@ -370,17 +371,95 @@ function bracket(cup, organizer) {
   const firstTeams = new Set(games.filter(m => m.rodada === 1).flatMap(m => [m.id_time1, m.id_time2]))
   const byes = cup.inscritos.filter(t => !firstTeams.has(t.id_time))
   function match(m) {
-    const display = (id, name, score, tag) => `<div class="bracket-team ${id === m.id_vencedor ? 'winner' : ''}">
-      <a href="/times/${id}">${renderTeamShield(tag)}${escape(name)}</a><b>${m.id_vencedor ? score : '—'}</b></div>`
+    function display(id, name, score, tag) {
+      const team = renderTeamShield(tag) + escape(name)
+      const label = demo ? `<span class="bracket-team-label">${team}</span>` : `<a href="/times/${id}">${team}</a>`
+      return `<div class="bracket-team ${id === m.id_vencedor ? 'winner' : ''}">${label}<b>${m.id_vencedor ? score : '—'}</b></div>`
+    }
     const score = organizer && m.rodada === activeRound && !m.id_vencedor && cup.status === 'Em Andamento' ?
       form('<div class="form-row">' + input('placar_time1', escape(m.nome_time1), 'type="number" min="0" max="999"') +
         input('placar_time2', escape(m.nome_time2), 'type="number" min="0" max="999"') + '</div>', 'Salvar placar', 'score-' + m.id_partida) : ''
     return `<article class="match">${display(m.id_time1, m.nome_time1, m.placar_time1, m.tag_time1)}
       ${display(m.id_time2, m.nome_time2, m.placar_time2, m.tag_time2)}${score}</article>`
   }
-  return '<div class="bracket">' + roundNumbers.map(round => `<section><h3>${cup.status === 'Finalizado' && round === activeRound ? 'Final' : 'Rodada ' + round}</h3>
-    ${games.filter(m => m.rodada === round).map(match).join('')}
-    ${round === 1 && byes.length ? '<p class="bye"><strong>Avanço direto</strong><br>' + byes.map(t => escape(t.nome_time)).join(', ') + '</p>' : ''}</section>`).join('') + '</div>'
+  return '<div class="bracket">' + roundNumbers.map(round => {
+    const title = demo ? ['Quartas de final', 'Semifinais', 'Final'][round - 1]
+      : cup.status === 'Finalizado' && round === activeRound ? 'Final' : 'Rodada ' + round
+    return `<section><h3>${title}</h3>${games.filter(m => m.rodada === round).map(match).join('')}
+      ${round === 1 && byes.length ? '<p class="bye"><strong>Avanço direto</strong><br>' + byes.map(t => escape(t.nome_time)).join(', ') + '</p>' : ''}</section>`
+  }).join('') + '</div>'
+}
+function bracketDemoPage() {
+  const title = 'Demonstração do chaveamento'
+  const teams = [
+    ['Águias', 'AGU'], ['Falcões', 'FAL'], ['Lobos', 'LOB'], ['Raposas', 'RAP'],
+    ['Linces', 'LIN'], ['Corujas', 'COR'], ['Jaguares', 'JAG'], ['Panteras', 'PAN']
+  ].map(([nome_time, tag], index) => ({ id_time: index + 1, nome_time, tag }))
+  const cup = { inscritos: teams, partidas: [], status: 'Aguardando sorteio' }
+  const roster = `<ul class="clean-list roster">${teams.map(team =>
+    `<li class="user-link">${renderTeamShield(team.tag)}${escape(team.nome_time)}</li>`).join('')}</ul>`
+
+  function addRound(teamIds, rodada) {
+    for (let index = 0; index < teamIds.length; index += 2) {
+      const first = teams[teamIds[index] - 1]
+      const second = teams[teamIds[index + 1] - 1]
+      cup.partidas.push({
+        id_partida: cup.partidas.length + 1, rodada,
+        id_time1: first.id_time, nome_time1: first.nome_time, tag_time1: first.tag,
+        id_time2: second.id_time, nome_time2: second.nome_time, tag_time2: second.tag
+      })
+    }
+  }
+
+  function render() {
+    const started = cup.partidas.length > 0
+    const championId = cup.status === 'Finalizado' ? cup.partidas.at(-1).id_vencedor : null
+    const start = '<button class="button" type="button" data-action="draw">Sortear confrontos</button>'
+    const reset = '<button class="button outline" type="button" data-action="restart">Reiniciar demonstração</button>'
+    const status = championId ? `<strong>Campeão</strong> · ${escape(teams[championId - 1].nome_time)}` : cup.status
+    show(title, heading(title, 'Sorteie oito times fictícios e registre os placares até a final.') +
+      panel('Chaveamento mata-mata', `<p class="status" role="status" tabindex="-1">${status}</p>` +
+        (started ? bracket(cup, true, { demo: true }) : roster) +
+        `<div class="panel-action">${started ? reset : start}</div>`) +
+      `<p class="panel-action">${button('Voltar aos campeonatos', '/campeonatos', 'outline')}</p>`)
+
+    onAction('draw', () => {
+      const teamIds = teams.map(team => team.id_time)
+      for (let index = teamIds.length - 1; index > 0; index--) {
+        const other = Math.floor(Math.random() * (index + 1))
+        const teamId = teamIds[index]
+        teamIds[index] = teamIds[other]
+        teamIds[other] = teamId
+      }
+      addRound(teamIds, 1)
+      cup.status = 'Em Andamento'
+      render()
+      main.querySelector('[data-form^="score-"] input').focus()
+    })
+    onAction('restart', () => {
+      cup.partidas = []
+      cup.status = 'Aguardando sorteio'
+      render()
+      main.querySelector('[data-action="draw"]').focus()
+    })
+    for (const game of cup.partidas) onForm('score-' + game.id_partida, data => {
+      const first = Number(data.placar_time1)
+      const second = Number(data.placar_time2)
+      if (first === second) throw new Error('O mata-mata precisa de um vencedor. Informe um placar sem empate.')
+      game.placar_time1 = first
+      game.placar_time2 = second
+      game.id_vencedor = first > second ? game.id_time1 : game.id_time2
+      const winners = cup.partidas.filter(match => match.rodada === game.rodada).map(match => match.id_vencedor)
+      if (winners.every(Boolean)) {
+        if (winners.length === 1) cup.status = 'Finalizado'
+        else addRound(winners, game.rodada + 1)
+      }
+      render()
+      const nextField = main.querySelector('[data-form^="score-"] input') || main.querySelector('[role="status"]')
+      nextField.focus()
+    })
+  }
+  render()
 }
 async function tournamentPage() {
   const [cup, teams] = await Promise.all([api('/campeonatos/' + id), user ? api('/times') : []])
@@ -460,6 +539,7 @@ function passwordPage() {
 async function init() {
   if (['sobre', 'termos', 'seguranca', 'perguntas-frequentes'].includes(section)) return
   try {
+    if (section === 'campeonatos' && id === 'demo') return bracketDemoPage()
     user = (await api('/auth/sessao')).usuario
     switch (section) {
       case '': return await home()

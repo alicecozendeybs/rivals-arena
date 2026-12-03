@@ -172,7 +172,7 @@ form[data-form] > button { justify-self: start; }
 .bracket h3 { color: var(--yellow); }
 .match, .bye { background: #231932; border: 1px solid var(--border); border-radius: 7px; padding: .55rem; margin: 0 0 .65rem; }
 .bracket-team { display: flex; align-items: center; justify-content: space-between; gap: .35rem; border-radius: 5px; padding: .25rem; }
-.bracket-team a { display: flex; align-items: center; min-width: 0; gap: .4rem; overflow-wrap: anywhere; }
+.bracket-team a, .bracket-team-label { display: flex; align-items: center; min-width: 0; gap: .4rem; overflow-wrap: anywhere; }
 .bracket-team.winner { color: var(--yellow); background: #382c37; }
 .bracket-team .shield { width: 29px; height: 32px; }
 .bracket-team .shield b { font-size: .48rem; }
