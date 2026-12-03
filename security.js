@@ -40,6 +40,9 @@ function createSessions({ secure = false } = {}) {
     logout(req, res) {
       sessions.delete(token(req))
       res.setHeader('Set-Cookie', cookieName + '=' + attrs + '; Max-Age=0')
+    },
+    revoke(id) {
+      for (const [key, session] of sessions) if (session.id === id) sessions.delete(key)
     }
   }
 }

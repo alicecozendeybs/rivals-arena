@@ -1,5 +1,6 @@
 const { randomInt } = require('node:crypto')
 const { createSessions, hashPassword, verifyPassword } = require('./security')
+const { createResetToken, parseResetToken, verifyResetToken } = require('./password-reset')
 
 const OPEN = 'Inscrições Abertas'
 const RUNNING = 'Em Andamento'
@@ -14,6 +15,9 @@ function asciiFold(column) {
 const emailLookup = asciiFold('email') + ' COLLATE utf8mb4_0900_bin = ?'
 const nicknameLookup = asciiFold('nickname') + ' COLLATE utf8mb4_0900_bin = ?'
 const publicUser = 'id_usuario, nome, nickname, pontos_ranking, criado_em'
+const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const recoveryUnavailable = 'O envio de links de recuperação está indisponível.'
+const invalidResetLink = 'Este link expirou ou é inválido. Solicite um novo link.'
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -38,6 +42,11 @@ function number(value, label, min, max) {
   return value
 }
 
+function checkNewPassword(password) {
+  check(typeof password === 'string' && password.length >= 8 && password.length <= 128,
+    'A senha deve ter entre 8 e 128 caracteres.')
+}
+
 function shuffle(items) {
   for (let i = items.length - 1; i > 0; i--) {
     const j = randomInt(i + 1)
@@ -49,6 +58,9 @@ function shuffle(items) {
 function createApi(db, options = {}) {
   const sessions = createSessions(options)
   const authAttempts = new Map()
+  const resetAttempts = new Map()
+  const resetCooldowns = new Map()
+  const recovery = options.passwordReset
   const routes = []
   const { get, all, run } = db
   const route = (method, pattern, action) => routes.push({ method, pattern, action })
@@ -61,14 +73,14 @@ function createApi(db, options = {}) {
     check(row, label + ' não encontrado(a).', 404)
     return row
   }
-  function authLimit(req) {
+  function authLimit(req, limits = authAttempts) {
     const now = Date.now()
     const ip = req.socket.remoteAddress
-    for (const [key, value] of authAttempts) if (value.until <= now) authAttempts.delete(key)
-    const attempts = authAttempts.get(ip) || { count: 0, until: now + 60_000 }
+    for (const [key, value] of limits) if (value.until <= now) limits.delete(key)
+    const attempts = limits.get(ip) || { count: 0, until: now + 60_000 }
     check(attempts.count < 15, 'Aguarde um minuto antes de tentar novamente.', 429)
     attempts.count++
-    authAttempts.set(ip, attempts)
+    limits.set(ip, attempts)
   }
   const self = id => get('SELECT ' + publicUser + ', email FROM usuario WHERE id_usuario = ?', id)
   const team = async (id, query = db) => exists(await query.get('SELECT * FROM `time` WHERE id_time = ?', id), 'Time')
@@ -98,9 +110,8 @@ function createApi(db, options = {}) {
     const nome = str(body.nome, 'Nome', 100)
     const nickname = str(body.nickname, 'Nickname', 50)
     const email = str(body.email, 'E-mail', 100).toLowerCase()
-    check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Digite um e-mail válido.')
-    check(typeof body.senha === 'string' && body.senha.length >= 8 && body.senha.length <= 128,
-      'A senha deve ter entre 8 e 128 caracteres.')
+    check(validEmail.test(email), 'Digite um e-mail válido.')
+    checkNewPassword(body.senha)
     const hash = await hashPassword(body.senha)
     const id = await db.transaction(async tx => {
       check(!await tx.get('SELECT 1 FROM usuario WHERE ' + emailLookup + ' OR ' + nicknameLookup, email, asciiLower(nickname)),
@@ -118,8 +129,49 @@ function createApi(db, options = {}) {
     check(typeof body.senha === 'string' && body.senha.length <= 128, 'E-mail ou senha inválidos.', 401)
     const user = await get('SELECT id_usuario, senha_hash FROM usuario WHERE ' + emailLookup, email)
     check(await verifyPassword(body.senha, user?.senha_hash), 'E-mail ou senha inválidos.', 401)
-    sessions.login(req, res, user.id_usuario)
+    await db.transaction(async tx => {
+      const current = await tx.get('SELECT 1 FROM usuario WHERE id_usuario = ? AND senha_hash = ?', user.id_usuario, user.senha_hash)
+      check(current, 'E-mail ou senha inválidos.', 401)
+      sessions.login(req, res, user.id_usuario)
+    })
     return { usuario: await self(user.id_usuario) }
+  })
+  route('GET', /^\/api\/auth\/recuperacao$/, async () => ({ ativa: Boolean(recovery) }))
+  route('POST', /^\/api\/auth\/recuperacao$/, async (req, _res, body) => {
+    check(recovery, recoveryUnavailable, 503)
+    authLimit(req, resetAttempts)
+    const email = str(body.email, 'E-mail', 100).toLowerCase()
+    check(validEmail.test(email), 'Digite um e-mail válido.')
+    const user = await get('SELECT id_usuario, email, senha_hash FROM usuario WHERE ' + emailLookup, email)
+    const now = Date.now()
+    for (const [id, until] of resetCooldowns) if (until <= now) resetCooldowns.delete(id)
+    if (user && validEmail.test(user.email) && !resetCooldowns.has(user.id_usuario)) {
+      resetCooldowns.set(user.id_usuario, now + 120_000)
+      const token = createResetToken(recovery.secret, user, now)
+      recovery.deliver(user.email, token).catch(error => {
+        console.error('Falha ao enviar o link de recuperação.', error.message)
+      })
+    }
+    return { mensagem: 'Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha.' }
+  })
+  route('POST', /^\/api\/auth\/redefinir-senha$/, async (req, _res, body) => {
+    check(recovery, recoveryUnavailable, 503)
+    authLimit(req, resetAttempts)
+    checkNewPassword(body.senha)
+    check(body.senha === body.confirmar, 'As senhas precisam ser iguais.')
+    const token = parseResetToken(body.token)
+    check(token && token.expiry > Date.now(), invalidResetLink)
+    const user = await get('SELECT id_usuario, email, senha_hash FROM usuario WHERE id_usuario = ?', token.id)
+    check(user && verifyResetToken(recovery.secret, user, token), invalidResetLink)
+    const hash = await hashPassword(body.senha)
+    await db.transaction(async tx => {
+      check(token.expiry > Date.now(), invalidResetLink)
+      const updated = await tx.run('UPDATE usuario SET senha_hash = ? WHERE id_usuario = ? AND senha_hash = ? AND email = ?',
+        hash, user.id_usuario, user.senha_hash, user.email)
+      check(updated.affectedRows === 1, invalidResetLink)
+    })
+    sessions.revoke(user.id_usuario)
+    return { mensagem: 'Senha atualizada. Entre com a nova senha.' }
   })
   route('GET', /^\/api\/ranking$/, async () => all(ranking + ' ORDER BY posicao'))
   route('GET', /^\/api\/usuarios\/(\d+)\/perfil$/, async (_req, _res, _body, id) => {

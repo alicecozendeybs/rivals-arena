@@ -10,7 +10,7 @@ Facilitar a organização de campeonatos de esports. Jogadores podem formar equi
 
 ## Funcionalidades
 
-- **Contas e perfis** — cadastro, login, sessão e consulta ao perfil de jogador com pontuação, times e histórico de partidas.
+- **Contas e perfis** — cadastro, login, recuperação de senha por e-mail quando o envio está configurado e consulta ao perfil de jogador com pontuação, times e histórico de partidas.
 - **Ranking** — classificação dos jogadores pela pontuação acumulada em campeonatos.
 - **Times** — criação de equipes com capitão e limites de elenco, além de inclusão e remoção de membros pelo capitão.
 - **Comunidades e chat** — criação de grupos, entrada em comunidades e envio de mensagens pelos membros.

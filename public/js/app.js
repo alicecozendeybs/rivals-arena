@@ -437,9 +437,44 @@ function authPage(signup) {
     location.href = next && /^\/(?:times|comunidades|campeonatos)(?:\/\d+)?$/.test(next) ? next : '/conta'
   })
 }
+async function recoveryPage() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('token')
+  if (token) history.replaceState(history.state, '', location.pathname + location.search)
+  const { ativa } = await api('/auth/recuperacao')
+  const title = token && ativa ? 'Redefinir senha' : 'Esqueci a senha'
+  const back = '<p><a href="/login">Voltar ao login</a></p>'
+  function layout(contents) {
+    show(title, '<div class="auth-layout"><div class="auth-panel">' + heading(title) + contents + back + '</div></div>')
+  }
+  if (!ativa) {
+    layout('<p>O envio de links de recuperação está indisponível.</p>' +
+      '<p><a href="mailto:contato.rivalsarena.nekomancia@gmail.com">Fale com o atendimento</a></p>')
+    return
+  }
+  if (token) {
+    const passwordAttrs = 'type="password" minlength="8" maxlength="128" autocomplete="new-password"'
+    const fields = input('senha', 'Nova senha', passwordAttrs) + input('confirmar', 'Confirme a nova senha', passwordAttrs)
+    layout('<p>Escolha uma nova senha de 8 a 128 caracteres.</p>' + form(fields, 'Atualizar senha', 'reset') +
+      '<p><a href="/esqueci-a-senha">Solicitar outro link</a></p>')
+    onForm('reset', async data => {
+      if (data.senha !== data.confirmar) throw new Error('As senhas precisam ser iguais.')
+      const { mensagem } = await api('/auth/redefinir-senha', { ...data, token })
+      layout('<p role="status">' + escape(mensagem) + '</p>')
+      main.focus()
+    })
+  } else {
+    layout('<p>Informe o e-mail cadastrado para receber um link de redefinição.</p>' +
+      form(input('email', 'E-mail', 'type="email" maxlength="100" autocomplete="email"'), 'Enviar link', 'recovery'))
+    onForm('recovery', async (data, el) => {
+      const { mensagem } = await api('/auth/recuperacao', data)
+      el.querySelector('.feedback').textContent = mensagem
+    })
+  }
+}
 async function init() {
   if (['sobre', 'termos', 'seguranca', 'perguntas-frequentes'].includes(section)) return
   try {
+    if (section === 'esqueci-a-senha') return await recoveryPage()
     user = (await api('/auth/sessao')).usuario
     switch (section) {
       case '': return await home()
@@ -451,10 +486,6 @@ async function init() {
       case 'conta': return user ? await profile(user.id_usuario, true) : location.replace('/login')
       case 'login': return authPage(false)
       case 'cadastro': return authPage(true)
-      case 'esqueci-a-senha':
-        return show('Esqueci a senha', heading('Esqueci a senha') + panel('Recuperação de acesso',
-          '<p>A recuperação automática está indisponível. As contas anteriores continuam no ranking e nos perfis; o acesso está disponível para novos cadastros.</p>' +
-          button('Voltar ao login', '/login', 'outline'), 'compact-panel'))
       default: throw new Error('Página não encontrada.')
     }
   } catch (error) {
