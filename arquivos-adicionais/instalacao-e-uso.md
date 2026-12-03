@@ -58,7 +58,7 @@ Mantenha o terminal aberto e acesse [http://localhost:3000](http://localhost:300
 
 | Área | Como testar |
 | --- | --- |
-| **Sua conta** | Clique em **Cadastre-se**, crie uma conta e confirme que consegue sair e entrar de novo. Contas antigas importadas com senha legada bloqueada aparecem nos perfis e no ranking. |
+| **Sua conta** | Crie uma conta em **Cadastre-se**. Para trocar a senha, abra **Alterar senha** no login ou em **Sua conta**, informe a senha atual e confirme a nova. A troca encerra as sessões anteriores. |
 | **Ranking** | Abra a classificação e clique no nickname de um jogador para ver o perfil, os times e o histórico. |
 | **Times** | Crie um time. O criador entra como capitão e pode adicionar jogadores pelo nickname. O elenco de equipes inscritas fica bloqueado durante um campeonato em andamento. |
 | **Comunidades** | Crie um grupo ou abra um existente. Use **Entrar na comunidade** para habilitar o envio de mensagens. |
@@ -92,14 +92,3 @@ O ambiente público usa **Render Web Service Free** e uma instância **TiDB Clou
 Para preparar outra publicação com dados locais, crie uma instância Starter com limite mensal de US$ 0. Preencha `.env.render` com o host, a porta, o usuário e a senha do TiDB, usando `.env.render.example` como referência. Com o MySQL local ligado, execute `npm.cmd run db:migrate` para inicializar o banco de destino e copiar as nove tabelas. O destino deve estar vazio.
 
 No Render, conecte o repositório em **New → Blueprint**. Preencha `DB_HOST`, `DB_USER` e `DB_PASSWORD` no painel. Se for atualizar o link do jogo parceiro, adicione `PARTNER_URL` em **Environment** e use **Save and deploy**. A primeira visita após um período sem tráfego pode demorar enquanto o serviço gratuito inicia. [Configuração do Render](https://render.com/docs/configure-environment-variables) · [Limites do plano gratuito](https://render.com/docs/free)
-
-## Ativar a recuperação de senha
-
-1. No Brevo, verifique o e-mail usado como remetente e crie uma chave com permissão para enviar e-mails transacionais. [Verificar remetente](https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email) · [Criar chave](https://help.brevo.com/hc/en-us/articles/40159485019794-Create-and-manage-your-API-keys)
-2. Em **Environment** no Render, configure `BREVO_API_KEY` com a chave e `BREVO_FROM_EMAIL` com o remetente verificado. Adicione `PASSWORD_RESET_SECRET` com um segredo aleatório de pelo menos 32 caracteres. Gere esse valor localmente com o comando abaixo e guarde a chave e o segredo no painel do Render ou no `.env` da instalação local.
-
-   ```powershell
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-   ```
-
-3. Use **Save and deploy**. No site, abra **Esqueci a senha**, informe o e-mail cadastrado e abra o link recebido para escolher a nova senha. O link expira em 20 minutos e perde a validade depois da troca.

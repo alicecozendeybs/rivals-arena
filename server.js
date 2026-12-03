@@ -3,7 +3,6 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { createApi, RequestError } = require('./api')
 const { openDatabase, databaseError } = require('./database')
-const { passwordResetConfig } = require('./password-reset')
 
 const publicDir = path.join(__dirname, 'public')
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -12,7 +11,7 @@ const pages = new Map([
   ['/', 'index'], ['/times', 'times'], ['/comunidades', 'comunidades'], ['/ranking', 'ranking'],
   ['/campeonatos', 'campeonatos'], ['/sobre', 'sobre'], ['/termos', 'termos'], ['/seguranca', 'seguranca'],
   ['/perguntas-frequentes', 'perguntas-frequentes'], ['/conta', 'conta'], ['/login', 'login'],
-  ['/cadastro', 'cadastro'], ['/esqueci-a-senha', 'esqueci-a-senha']
+  ['/cadastro', 'cadastro'], ['/alterar-senha', 'esqueci-a-senha'], ['/esqueci-a-senha', 'esqueci-a-senha']
 ])
 const detailPages = new Map([
   ['times', 'time'], ['comunidades', 'chat'], ['jogadores', 'jogador'], ['campeonatos', 'campeonato']
@@ -66,7 +65,6 @@ function createHandler(db, options = {}) {
       }
       if (!['GET', 'HEAD'].includes(req.method)) throw new RequestError(405, 'Método não permitido.')
       const filename = pageFile(url.pathname)
-      if (filename === '/esqueci-a-senha.html') res.setHeader('Referrer-Policy', 'no-referrer')
       const extension = path.extname(filename)
       if ((!htmlFiles.has(filename) && !/^\/(?:styles\.css|(?:js|assets)\/[a-z0-9_-]+\.[a-z]+)$/i.test(filename)) ||
           !types[extension]) throw new RequestError(404, 'Página não encontrada.')
@@ -98,12 +96,7 @@ async function start() {
     partner = url.href
   }
   const db = await openDatabase()
-  app.use(createHandler(db, {
-    secure: process.env.COOKIE_SECURE === 'true',
-    origin: process.env.APP_ORIGIN,
-    partner,
-    passwordReset: passwordResetConfig()
-  }))
+  app.use(createHandler(db, { secure: process.env.COOKIE_SECURE === 'true', origin: process.env.APP_ORIGIN, partner }))
   const port = Number(process.env.PORT || 3000)
   const host = process.env.HOST || '127.0.0.1'
   const server = http.createServer(app)

@@ -228,7 +228,7 @@ async function profile(playerId, own = false) {
     panel('Perfil do jogador', `<div class="profile">${renderUserAvatar(u.nickname)}<div><h3>${escape(u.nickname)}</h3><p>${escape(u.nome)}</p>
       <p>Desde ${dateText(u.criado_em)}</p>${own ? '<p>' + escape(user.email) + '</p>' : ''}</div></div>
       <div class="profile-stats"><div><strong>#${u.posicao}</strong><span>Posição no ranking</span></div><div><strong>${points(u.pontos_ranking)}</strong><span>Pontuação</span></div></div>
-      ${own ? '<p class="feedback action-feedback" aria-live="polite"></p><button class="button outline" type="button" data-action="logout">Sair da conta</button>' : button('Voltar ao ranking', '/ranking', 'outline')}`) +
+      ${own ? '<p><a href="/alterar-senha">Alterar senha</a></p><p class="feedback action-feedback" aria-live="polite"></p><button class="button outline" type="button" data-action="logout">Sair da conta</button>' : button('Voltar ao ranking', '/ranking', 'outline')}`) +
     '<div class="stack">' + panel('Times', teams ? '<ul class="clean-list">' + teams + '</ul>' : empty('Este jogador ainda não está em um time.')) +
     panel('Comunidades', communities ? '<ul class="clean-list">' + communities + '</ul>' : empty('Este jogador ainda não participa de comunidades.')) +
     '</div></div>' + panel('Histórico de partidas', games ? '<ul class="clean-list">' + games + '</ul>' : empty('Nenhuma partida concluída encontrada para os times atuais.'), 'section'))
@@ -427,7 +427,7 @@ function authPage(signup) {
   show(title, '<div class="auth-layout"><div class="auth-panel">' + heading(title) +
     '<p class="auth-symbol"><img src="/assets/iconefacaseulogin.svg" width="96" height="96" alt=""></p>' + form(email + credentials + password + confirmation, signup ? 'Criar conta' : 'Entrar', 'auth') +
     (signup ? '<p>Já tem conta? <a href="/login">Entre aqui</a></p>' :
-      '<p><a href="/esqueci-a-senha">Esqueci a senha</a></p><p>Primeiro acesso? <a href="/cadastro">Cadastre-se</a></p>') +
+      '<p><a href="/alterar-senha">Alterar senha</a></p><p>Primeiro acesso? <a href="/cadastro">Cadastre-se</a></p>') +
     '</div></div>')
   onForm('auth', async data => {
     if (signup && data.senha !== data.confirmar) throw new Error('As senhas precisam ser iguais.')
@@ -437,44 +437,29 @@ function authPage(signup) {
     location.href = next && /^\/(?:times|comunidades|campeonatos)(?:\/\d+)?$/.test(next) ? next : '/conta'
   })
 }
-async function recoveryPage() {
-  const token = new URLSearchParams(location.hash.slice(1)).get('token')
-  if (token) history.replaceState(history.state, '', location.pathname + location.search)
-  const { ativa } = await api('/auth/recuperacao')
-  const title = token && ativa ? 'Redefinir senha' : 'Esqueci a senha'
+function passwordPage() {
+  const title = 'Alterar senha'
   const back = '<p><a href="/login">Voltar ao login</a></p>'
   function layout(contents) {
     show(title, '<div class="auth-layout"><div class="auth-panel">' + heading(title) + contents + back + '</div></div>')
   }
-  if (!ativa) {
-    layout('<p>O envio de links de recuperação está indisponível.</p>' +
-      '<p><a href="mailto:contato.rivalsarena.nekomancia@gmail.com">Fale com o atendimento</a></p>')
-    return
-  }
-  if (token) {
-    const passwordAttrs = 'type="password" minlength="8" maxlength="128" autocomplete="new-password"'
-    const fields = input('senha', 'Nova senha', passwordAttrs) + input('confirmar', 'Confirme a nova senha', passwordAttrs)
-    layout('<p>Escolha uma nova senha de 8 a 128 caracteres.</p>' + form(fields, 'Atualizar senha', 'reset') +
-      '<p><a href="/esqueci-a-senha">Solicitar outro link</a></p>')
-    onForm('reset', async data => {
-      if (data.senha !== data.confirmar) throw new Error('As senhas precisam ser iguais.')
-      const { mensagem } = await api('/auth/redefinir-senha', { ...data, token })
-      layout('<p role="status">' + escape(mensagem) + '</p>')
-      main.focus()
-    })
-  } else {
-    layout('<p>Informe o e-mail cadastrado para receber um link de redefinição.</p>' +
-      form(input('email', 'E-mail', 'type="email" maxlength="100" autocomplete="email"'), 'Enviar link', 'recovery'))
-    onForm('recovery', async (data, el) => {
-      const { mensagem } = await api('/auth/recuperacao', data)
-      el.querySelector('.feedback').textContent = mensagem
-    })
-  }
+  const email = user ? '' : input('email', 'E-mail', 'type="email" maxlength="100" autocomplete="username"')
+  const current = input('senhaAtual', 'Senha atual', 'type="password" maxlength="128" autocomplete="current-password"')
+  const passwordAttrs = 'type="password" minlength="8" maxlength="128" autocomplete="new-password"'
+  const fields = email + current + input('senha', 'Nova senha', passwordAttrs) +
+    input('confirmar', 'Confirme a nova senha', passwordAttrs)
+  layout('<p>A nova senha deve ter entre 8 e 128 caracteres.</p>' + form(fields, 'Atualizar senha', 'password') +
+    '<p>Esqueceu a senha atual? <a href="mailto:contato.rivalsarena.nekomancia@gmail.com">Fale com o atendimento</a>.</p>')
+  onForm('password', async data => {
+    if (data.senha !== data.confirmar) throw new Error('As senhas precisam ser iguais.')
+    const { mensagem } = await api('/auth/alterar-senha', data)
+    layout('<p role="status">' + escape(mensagem) + '</p>')
+    main.focus()
+  })
 }
 async function init() {
   if (['sobre', 'termos', 'seguranca', 'perguntas-frequentes'].includes(section)) return
   try {
-    if (section === 'esqueci-a-senha') return await recoveryPage()
     user = (await api('/auth/sessao')).usuario
     switch (section) {
       case '': return await home()
@@ -486,6 +471,7 @@ async function init() {
       case 'conta': return user ? await profile(user.id_usuario, true) : location.replace('/login')
       case 'login': return authPage(false)
       case 'cadastro': return authPage(true)
+      case 'esqueci-a-senha': return passwordPage()
       default: throw new Error('Página não encontrada.')
     }
   } catch (error) {

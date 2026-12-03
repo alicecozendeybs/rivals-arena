@@ -9,31 +9,6 @@ const { test } = require('node:test')
 const { openDatabase, settings } = require('./database')
 const { init, seed, sourcePath } = require('./scripts/db')
 const { createHandler } = require('./server')
-const { createResetToken, passwordResetConfig } = require('./password-reset')
-
-test('Envia o link de recuperação ao e-mail cadastrado usando a origem configurada', async t => {
-  const calls = []
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push({ url, options })
-    return new Response('{}', { status: 201 })
-  })
-  const recovery = passwordResetConfig({
-    BREVO_API_KEY: 'chave-de-teste',
-    BREVO_FROM_EMAIL: 'sender@example.test',
-    PASSWORD_RESET_SECRET: randomBytes(32).toString('hex'),
-    RENDER_EXTERNAL_URL: 'https://rivals.example.test',
-    COOKIE_SECURE: 'true'
-  })
-  await recovery.deliver('player@example.test', 'token-de-teste')
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email')
-  assert.equal(calls[0].options.headers['api-key'], 'chave-de-teste')
-  const payload = JSON.parse(calls[0].options.body)
-  assert.equal(payload.sender.email, 'sender@example.test')
-  assert.deepEqual(payload.to, [{ email: 'player@example.test' }])
-  assert.match(payload.textContent, /https:\/\/rivals\.example\.test\/esqueci-a-senha#token=token-de-teste/)
-  assert.equal(passwordResetConfig({}), null)
-})
 
 test('Integração com MySQL em um esquema temporário', { skip: process.env.TEST_MYSQL !== '1' }, async t => {
   const config = { ...settings(), database: 'rivals_anexo_test_' + randomBytes(8).toString('hex') }
@@ -74,9 +49,7 @@ test('Integração com MySQL em um esquema temporário', { skip: process.env.TES
     source.close()
   }
   const app = require('express')()
-  const sent = []
-  const secret = randomBytes(32).toString('hex')
-  app.use(createHandler(db, { passwordReset: { secret, deliver: async (email, token) => sent.push({ email, token }) } }))
+  app.use(createHandler(db))
   server = createServer(app)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -93,7 +66,7 @@ test('Integração com MySQL em um esquema temporário', { skip: process.env.TES
     assert.equal(response.status, expect, route + ' ' + JSON.stringify(data))
     return { data, cookie: response.headers.get('set-cookie')?.split(';')[0] }
   }
-  for (const page of ['/', '/times', '/comunidades/1', '/chat.html', '/ranking', '/campeonatos', '/js/app.js']) {
+  for (const page of ['/', '/times', '/comunidades/1', '/chat.html', '/ranking', '/campeonatos', '/alterar-senha', '/esqueci-a-senha', '/js/app.js']) {
     assert.equal((await fetch(base + page)).status, 200, page)
   }
   const first = (await call('/ranking')).data
@@ -169,34 +142,26 @@ test('Integração com MySQL em um esquema temporário', { skip: process.env.TES
   const finish = (await call('/usuarios/' + uid + '/perfil')).data
   assert.equal(finish.usuario.pontos_ranking, 300)
   assert.equal(finish.partidas.length, 8)
-  assert.equal((await call('/auth/recuperacao')).data.ativa, true)
-  assert.equal((await fetch(base + '/esqueci-a-senha')).headers.get('referrer-policy'), 'no-referrer')
-  const unknown = await call('/auth/recuperacao', { body: { email: 'ausente-' + account.email } })
-  assert.equal(sent.length, 0)
-  const requested = await call('/auth/recuperacao', { body: { email: account.email } })
-  assert.deepEqual(requested.data, unknown.data)
-  assert.equal(sent.length, 1)
-  assert.equal(sent[0].email, account.email.toLowerCase())
-  await call('/auth/recuperacao', { body: { email: account.email } })
-  assert.equal(sent.length, 1)
-
   const newPassword = 'arena-nova-senha-51!'
-  const reset = { token: sent[0].token, senha: newPassword, confirmar: newPassword }
-  const expiredUser = await db.get('SELECT id_usuario, email, senha_hash FROM usuario WHERE id_usuario = ?', uid)
-  const expired = createResetToken(secret, expiredUser, Date.now() - 30 * 60_000)
-  await call('/auth/redefinir-senha', { body: { ...reset, token: expired }, expect: 400 })
-  const tampered = reset.token.slice(0, -1) + (reset.token.endsWith('0') ? '1' : '0')
-  await call('/auth/redefinir-senha', { body: { ...reset, token: tampered }, expect: 400 })
-  await call('/auth/redefinir-senha', { body: { ...reset, confirmar: 'outra-senha' }, expect: 400 })
-  await call('/auth/redefinir-senha', { body: reset })
-  await call('/auth/redefinir-senha', { body: reset, expect: 400 })
+  const change = { email: account.email, senhaAtual: account.senha, senha: newPassword, confirmar: newPassword }
+  await call('/auth/alterar-senha', { body: { ...change, senhaAtual: undefined }, expect: 401 })
+  await call('/auth/alterar-senha', { body: { ...change, senhaAtual: 'senha-incorreta' }, expect: 401 })
+  await call('/auth/alterar-senha', { body: { ...change, confirmar: 'outra-senha' }, expect: 400 })
+  assert.equal((await call('/auth/sessao', { cookie })).data.usuario.id_usuario, uid)
+  await call('/auth/alterar-senha', { body: change })
+  await call('/auth/alterar-senha', { body: change, expect: 401 })
   assert.equal((await call('/auth/sessao', { cookie })).data.usuario, null)
   assert.equal((await call('/auth/sessao', { cookie: user.cookie })).data.usuario, null)
   assert.ok((await call('/auth/sessao', { cookie: visitor })).data.usuario)
   await call('/auth/login', { body: account, expect: 401 })
   const fresh = await call('/auth/login', { body: { ...account, senha: newPassword } })
   assert.equal(fresh.data.usuario.id_usuario, uid)
-  await call('/auth/sair', { body: {}, cookie: fresh.cookie })
+  await call('/auth/alterar-senha', {
+    body: { senhaAtual: newPassword, senha: account.senha, confirmar: account.senha }, cookie: fresh.cookie
+  })
   assert.equal((await call('/auth/sessao', { cookie: fresh.cookie })).data.usuario, null)
+  const recovered = await call('/auth/login', { body: account })
+  await call('/auth/sair', { body: {}, cookie: recovered.cookie })
+  assert.equal((await call('/auth/sessao', { cookie: recovered.cookie })).data.usuario, null)
   assert.equal(digest(), original)
 })
