@@ -63,7 +63,7 @@ Mantenha o terminal aberto e acesse [http://localhost:3000](http://localhost:300
 | **Times** | Crie um time. O criador entra como capitão e pode adicionar jogadores pelo nickname. O elenco de equipes inscritas fica bloqueado durante um campeonato em andamento. |
 | **Comunidades** | Crie um grupo ou abra um existente. Use **Entrar na comunidade** para habilitar o envio de mensagens. |
 | **Campeonatos** | Crie um torneio. Capitães podem inscrever equipes elegíveis. Ao atingir o mínimo definido, o organizador pode iniciar o mata-mata e registrar placares sem empate. O ranking recebe os pontos conforme os resultados. |
-| **Jogo Parceiro** | O botão abre a busca por Nekomancia no itch.io até `PARTNER_URL` receber o endereço HTTPS do jogo. |
+| **Jogo Parceiro** | O botão **Jogar** abre a [página de Nekomancia no itch.io](https://lucas929.itch.io/nekomancia). |
 
 ## Verificar os dados e executar os testes
 

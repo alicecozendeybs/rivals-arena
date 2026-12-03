@@ -87,7 +87,7 @@ function createApi(db, options = {}) {
   const enrolledMinimum = (id, query = db) => query.get(`SELECT 1 FROM inscricao i JOIN campeonato c ON c.id_campeonato = i.fk_campeonato_id_campeonato
     WHERE i.fk_time_id_time = ? AND c.status = ?`, id, OPEN)
 
-  route('GET', /^\/api\/config$/, async () => ({ jogoParceiro: options.partner || 'https://itch.io/search?q=Nekomancia' }))
+  route('GET', /^\/api\/config$/, async () => ({ jogoParceiro: options.partner || 'https://lucas929.itch.io/nekomancia' }))
   route('GET', /^\/api\/auth\/sessao$/, async req => ({ usuario: await self(sessions.user(req)) || null }))
   route('POST', /^\/api\/auth\/sair$/, async (req, res) => {
     sessions.logout(req, res)
